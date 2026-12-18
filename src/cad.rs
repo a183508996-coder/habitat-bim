@@ -476,6 +476,7 @@ fn import_level(s: &Source, path: &Path, number: usize) -> Result<Level> {
                                 center: mul(arc.center, scale),
                                 ..arc
                             }),
+                            finish: None,
                         });
                     } else {
                         level.walls.push(Wall {

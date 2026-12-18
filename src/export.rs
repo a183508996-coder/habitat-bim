@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::fmt::Write;
 
-pub const MATERIALS: [(&str, [f64; 4]); 12] = [
+pub const MATERIALS: [(&str, [f64; 4]); 17] = [
     ("wall", [0.85, 0.84, 0.79, 1.0]),
     ("exterior_wall", [0.73, 0.75, 0.76, 1.0]),
     ("slab", [0.58, 0.62, 0.65, 1.0]),
@@ -13,6 +13,11 @@ pub const MATERIALS: [(&str, [f64; 4]); 12] = [
     ("door_frame", [0.32, 0.20, 0.13, 1.0]),
     ("window_frame", [0.25, 0.38, 0.44, 1.0]),
     ("glass", [0.43, 0.72, 0.82, 0.5]),
+    ("door_leaf", [0.60, 0.58, 0.53, 1.0]),
+    ("door_hardware", [0.33, 0.36, 0.39, 1.0]),
+    ("facade_panel", [0.62, 0.65, 0.67, 1.0]),
+    ("facade_frame", [0.075, 0.098, 0.115, 1.0]),
+    ("facade_glass", [0.13, 0.24, 0.36, 0.72]),
     ("stair", [0.40, 0.57, 0.54, 1.0]),
     ("base_model", [0.68, 0.70, 0.72, 1.0]),
     ("equipment", [0.23, 0.55, 0.60, 1.0]),
@@ -53,6 +58,11 @@ pub fn obj(scene: &Scene, material_file: Option<&str>) -> (String, String) {
             if material_file.is_some() {
                 let _ = writeln!(out, "usemtl {}", p.material);
             }
+            if e.info["shape"] == "box" && p.v.len() == 24 {
+                write_obj_box(&mut out, p, start);
+                start += 8;
+                continue;
+            }
             for [x, y, z] in &p.v {
                 let _ = writeln!(out, "v {x:.7} {y:.7} {z:.7}");
             }
@@ -71,13 +81,41 @@ pub fn obj(scene: &Scene, material_file: Option<&str>) -> (String, String) {
     (out, mtl)
 }
 
+fn write_obj_box(out: &mut String, part: &Part, start: usize) {
+    let mut corners = Vec::with_capacity(8);
+    let mut faces = Vec::with_capacity(6);
+    for face in part.v.as_chunks::<4>().0 {
+        faces.push(face.map(|point| {
+            if let Some(i) = corners.iter().position(|p| *p == point) {
+                start + i
+            } else {
+                corners.push(point);
+                start + corners.len() - 1
+            }
+        }));
+    }
+    debug_assert_eq!(corners.len(), 8);
+    for [x, y, z] in corners {
+        let _ = writeln!(out, "v {x:.7} {y:.7} {z:.7}");
+    }
+    for [a, b, c, d] in faces {
+        let _ = writeln!(out, "f {a} {b} {c} {d}");
+    }
+}
+
 pub fn glb(scene: &Scene) -> Result<Vec<u8>> {
     let mut glb = Buffer::default();
     let materials: Vec<_> = MATERIALS
         .iter()
         .map(|(name, color)| {
+            let (metallic, roughness) = match *name {
+                "facade_glass" => (0.2, 0.17),
+                "facade_frame" | "door_hardware" => (0.35, 0.41),
+                "facade_panel" => (0.04, 0.61),
+                _ => (0.0, 0.75),
+            };
             let mut mat = json!({"name":name,"pbrMetallicRoughness":{
-            "baseColorFactor":color,"metallicFactor":0.0,"roughnessFactor":0.75}});
+            "baseColorFactor":color,"metallicFactor":metallic,"roughnessFactor":roughness}});
             if color[3] < 1.0 {
                 mat["alphaMode"] = json!("BLEND");
                 mat["doubleSided"] = json!(true);

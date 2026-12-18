@@ -4,11 +4,12 @@
 
 ## 下载和启动
 
-从 [GitHub Releases](https://github.com/a183508996-coder/habitat-bim/releases) 下载 `habitat-bim-0.1.0-windows-x64.zip`，解压到可写的文件夹。便携包自带程序与示例，查看示例和导出 GLB、OBJ 时只需要本机浏览器。
+下载最新版的 `habitat-bim-<版本>-windows-x64.zip`，解压到可写的文件夹。便携包自带程序与示例，查看示例和导出 GLB、OBJ 时只需要本机浏览器。[GitHub Releases](https://github.com/a183508996-coder/habitat-bim/releases/latest)
 
 - 双击 `open-demo.cmd`，查看双层住宅样例。在 PowerShell 运行 `.\open-demo.cmd facade` 可查看圆弧幕墙与楼板样例。
 - 双击 `open-project.cmd` 选择已有的筑图项目 JSON，也可以把该文件拖到 `open-project.cmd` 上。工作台在浏览器中打开，关闭命令窗口会停止本机工作台。
 - 已导出的 `index.html` 可直接离线打开。编辑层高请在工作台使用「应用层高」，它会保存为独立的 `*.adjusted.json` 项目。图纸未给层高时默认 3.3 m。
+- 在「外观」模式点选楼层会切换到该层的完整三维，底部显示当前可见的门和窗。已有项目可用新版重新运行 `build`，生成更新后的离线预览和模型。
 
 命令行可在解压目录直接运行。
 
@@ -24,6 +25,8 @@
 ## CAD 图纸
 
 对 ASCII DXF 先运行 `inspect` 检查单位和图层，按 [drawings.json](examples/drawings.json) 声明楼层、图纸文件、层高、轴网与图层映射，再运行 `import`。楼层使用共名轴线或锚点对齐，支持平移和旋转。`validate` 会检查对齐结果和构件几何，详细复核项见导出的 `scene.json`。
+
+建模时自动合并同层、共线、墙厚和上下标高一致的连续直墙，丁字接头由横墙或原图墙边线确认连续。无洞口且两端平齐的墙用一个长方体，有门窗的合并墙保留原洞口。转角仍按墙边线接合。`scene.json` 和 GLB 的 `source_walls` 保存合并前的墙段编号。
 
 | 默认 DXF 图层 | 建模角色 |
 | --- | --- |
@@ -51,9 +54,9 @@ DWG 转换需要本机 AutoCAD Core Console。天正原生对象提取还需要�
 
 ## 族文件、设备和导出
 
-- 门窗族库通过 `family_library` 引用，支持 OBJ 和 FBX。门窗按图块、门窗表和族信息匹配，族网格会按洞口宽高调整并随宿主墙定位。示例见 [families.json](examples/families.json)。
+- 门窗族库通过 `family_library` 引用，支持 OBJ 和 FBX。门窗按图块、门窗表和族信息匹配，族网格会按洞口宽高调整并随宿主墙定位。OBJ 可用 `usemtl glass`、`usemtl door_leaf` 和 `usemtl door_hardware` 区分玻璃、门板与五金。示例见 [families.json](examples/families.json)。
 - 设备或建筑底模支持 OBJ、FBX、GLB、glTF。读取 FBX、GLB、glTF 网格需要本机 Blender，可以用 `$env:HABITAT_BLENDER = 'C:\path\to\blender.exe'` 指定程序。设备接口以模型原点为基准，复制设备实例时会随其位置、朝向和楼层一起变换。
-- 导出后在 Blender 中优先导入 `building.glb`，可保留材质、楼层节点和构件属性。也可使用 `building.obj`，同时保留同目录下的 `building.mtl`。导出以米为单位，OBJ 使用 Z 向上。
+- 导出后在 Blender 中可导入 `building.glb` 以保留材质、楼层节点和构件属性。需要保留长方体的四边面时，导入 `building.obj` 并保留同目录的 `building.mtl`。导出以米为单位，OBJ 使用 Z 向上。
 - 用 `apply-layout` 应用设备、管道和建筑底模布置。已有布置 DXF 时，用 `layout-dxf` 从图块和线段生成布置文件。管线沿指定端点和经过点生成，管径和路径以输入为准。[布置 Schema](layout.schema.json) · [设备管道样例](examples/equipment-layout.json)
 
 ## 让 AI 调用

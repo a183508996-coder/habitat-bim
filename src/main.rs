@@ -7,6 +7,7 @@ mod model;
 mod tests;
 mod tianzheng;
 mod view;
+mod wall_join;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Serialize, de::DeserializeOwned};

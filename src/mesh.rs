@@ -155,6 +155,17 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
                     .collect(),
             );
         }
+        for wall in &level.walls {
+            ensure!(
+                valid_size(length(sub(wall.b, wall.a)))
+                    && valid_size(wall.thickness)
+                    && valid_size(wall.height.unwrap_or(placement.height))
+                    && wall.base.is_finite()
+                    && wall.offset.is_finite(),
+                "墙体 {} 的尺寸无效",
+                wall.id
+            );
+        }
         let mut bound = vec![Vec::<(&Opening, f64)>::new(); level.walls.len()];
         for opening in &level.openings {
             ensure!(
@@ -169,44 +180,71 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
                     .push(format!("{} · {}：{reason}", level.id, opening.id)),
             }
         }
-        for (wall, openings) in level.walls.iter().zip(bound) {
+        let (walls, sources): (Vec<_>, Vec<_>) = crate::wall_join::consolidate_walls(
+            &level.walls,
+            placement.height,
+            &bound,
+            &level.reference,
+        )
+        .into_iter()
+        .map(|group| (group.wall, group.sources))
+        .unzip();
+        let grouped_openings: Vec<Vec<_>> = walls
+            .iter()
+            .zip(&sources)
+            .map(|(wall, indices)| {
+                let d = sub(wall.b, wall.a);
+                let u = mul(d, 1.0 / length(d));
+                indices
+                    .iter()
+                    .flat_map(|&i| {
+                        let source = &level.walls[i];
+                        let d = sub(source.b, source.a);
+                        let dir = mul(d, 1.0 / length(d));
+                        bound[i].iter().map(move |&(o, station)| {
+                            (o, dot(u, sub(add(source.a, mul(dir, station)), wall.a)))
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let wall_ends = crate::wall_join::wall_ends(&walls, placement.height, &grouped_openings);
+        for ((wall, sources), ends) in walls.iter().zip(sources).zip(wall_ends) {
             let a = transform(wall.a);
             let delta = sub(transform(wall.b), a);
             let span = length(delta);
             let height = wall.height.unwrap_or(placement.height);
-            ensure!(
-                valid_size(span)
-                    && valid_size(wall.thickness)
-                    && valid_size(height)
-                    && wall.base.is_finite()
-                    && wall.offset.is_finite(),
-                "墙体 {} 的尺寸无效",
-                wall.id
-            );
             let frame = Frame {
                 a,
                 u: mul(delta, 1.0 / span),
                 z: placement.elevation + wall.base,
             };
             let mut cuts = Vec::new();
-            for (opening, station) in openings {
+            for (source_index, (opening, station)) in sources
+                .iter()
+                .flat_map(|&i| bound[i].iter().map(move |o| (i, o)))
+            {
+                let source_wall = &level.walls[source_index];
+                let source_axis = sub(source_wall.b, source_wall.a);
+                let source_span = length(source_axis);
                 let mut cut = [
                     (station - opening.width / 2.0).max(0.0),
-                    (station + opening.width / 2.0).min(span),
+                    (station + opening.width / 2.0).min(source_span),
                     opening.sill.max(0.0),
-                    (opening.sill + opening.height).min(height),
+                    (opening.sill + opening.height)
+                        .min(source_wall.height.unwrap_or(placement.height)),
                 ];
                 // Suppress millimetric slivers introduced by source coordinates.
                 if cut[0] < 0.0005 {
                     cut[0] = 0.0;
                 }
-                if span - cut[1] < 0.0005 {
-                    cut[1] = span;
+                if source_span - cut[1] < 0.0005 {
+                    cut[1] = source_span;
                 }
                 if cut[1] - cut[0] < 1e-5 || cut[3] - cut[2] < 1e-5 {
                     scene.warnings.push(format!(
                         "{} · {} 超出墙体 {} 的范围",
-                        level.id, opening.id, wall.id
+                        level.id, opening.id, source_wall.id
                     ));
                     continue;
                 }
@@ -215,8 +253,16 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
                 {
                     scene.warnings.push(format!(
                         "{} · {} 的洞口在墙体 {} 边界处裁切",
-                        level.id, opening.id, wall.id
+                        level.id, opening.id, source_wall.id
                     ));
+                }
+                if sources.len() > 1 {
+                    let u = placement.transform.rotate(source_axis);
+                    let sign = dot(frame.u, u).signum();
+                    let start = dot(frame.u, sub(transform(source_wall.a), frame.a));
+                    let lo = start + sign * cut[0];
+                    let hi = start + sign * cut[1];
+                    [cut[0], cut[1]] = [lo.min(hi).clamp(0.0, span), lo.max(hi).clamp(0.0, span)];
                 }
                 cuts.push(cut);
                 if opening.kind == Kind::Void {
@@ -240,25 +286,11 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
                 let parts = if let Some(file) = family.and_then(|f| f.mesh.as_deref()) {
                     if !asset_cache.contains_key(file) {
                         let file_path = family_root.join(file);
-                        let asset = load_asset(&file_path)?;
-                        let (min, max) = bounds(&asset.v);
-                        ensure!(
-                            max[0] - min[0] > 1e-6 && max[2] - min[2] > 1e-6,
-                            "门窗族必须沿 X 有宽度、沿 Z 有高度：{}",
-                            file_path.display()
-                        );
-                        asset_cache.insert(file.to_owned(), asset);
+                        asset_cache.insert(file.to_owned(), FamilyAsset::read(&file_path)?);
                     }
-                    let flip = opening
-                        .direction
-                        .is_some_and(|d| dot(placement.transform.rotate(d), frame.u) < 0.0);
-                    vec![fit_asset(
-                        &asset_cache[file],
-                        family_frame,
-                        cut,
-                        opening.kind,
-                        flip,
-                    )]
+                    let direction = opening.direction.unwrap_or(source_axis);
+                    let flip = dot(placement.transform.rotate(direction), frame.u) < 0.0;
+                    asset_cache[file].fit(family_frame, cut, opening.kind, flip)
                 } else {
                     parametric_opening(family_frame, cut, opening.kind, leaf_count, wall.thickness)
                 };
@@ -267,7 +299,7 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
                     label: opening.tag.as_deref().filter(|s| !s.is_empty()).unwrap_or(&opening.id).into(),
                     info: json!({"width":opening.width,"height":opening.height,"sill":opening.sill,
                         "host":wall.id,"family":family.map(|f| &f.id),"leaves":if opening.kind == Kind::Door {Some(leaf_count)} else {None},
-                        "source_leaves":opening.leaves,"point":transform(opening.at),"cad_point":opening.at,"exterior":wall.exterior}),
+                        "source_host":source_wall.id,"source_leaves":opening.leaves,"point":transform(opening.at),"cad_point":opening.at,"exterior":wall.exterior}),
                     parts,
                 });
             }
@@ -279,14 +311,21 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
             let mesh = wall_mesh(
                 kind,
                 frame,
-                span,
-                height,
+                [span, height],
                 wall.offset,
                 wall.thickness,
                 &cuts,
+                ends,
             );
+            let shape = if cuts.is_empty() && ends.iter().all(|end| (end[0] - end[1]).abs() < 1e-7)
+            {
+                "box"
+            } else {
+                "wall"
+            };
             scene.elements.push(Element { id: wall.id.clone(), level: level.id.clone(), kind: kind.into(),
-                label: wall.id.clone(), info: json!({"length":span,"height":height,"thickness":wall.thickness,"openings":cuts.len(),"a":a,"b":transform(wall.b),"cad_a":wall.a,"cad_b":wall.b}), parts: vec![mesh] });
+                label: wall.id.clone(), info: json!({"length":span,"height":height,"thickness":wall.thickness,"openings":cuts.len(),"a":a,"b":transform(wall.b),"cad_a":wall.a,"cad_b":wall.b,
+                    "shape":shape,"source_walls":sources.iter().map(|&i| &level.walls[i].id).collect::<Vec<_>>() }), parts: vec![mesh] });
         }
         for curtain in &level.curtain_walls {
             let a = transform(curtain.a);
@@ -316,13 +355,25 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
             let panel_count = (span / curtain.panel_width - 1e-9).ceil().max(1.0);
             ensure!(panel_count <= 1000.0, "{} 的幕墙分格超过上限", curtain.id);
             let panel_count = panel_count as usize;
+            let finish = curtain.finish;
+            if let Some(style) = finish {
+                ensure!(
+                    style.exterior_side.abs_diff(0) == 1
+                        && style.head_band.is_finite()
+                        && style.head_band >= 0.0
+                        && height - style.head_band - curtain.sill > 0.12,
+                    "{} 的幕墙板带高度或外侧方向无效",
+                    curtain.id
+                );
+            }
             scene.elements.push(Element {
                 id:curtain.id.clone(),level:level.id.clone(),kind:"curtain_wall".into(),label:curtain.id.clone(),
                 info:json!({"length":span,"height":height,"sill":curtain.sill,"source":curtain.source,
                     "panels":panel_count,"cad_a":curtain.a,"cad_b":curtain.b,
                     "radius":track.arc.map(|arc|length(sub(a,arc.center))),
-                    "sweep_deg":track.arc.map(|arc|arc.sweep.abs().to_degrees())}),
-                parts:curtain_parts(track,height,curtain.sill,panel_count),
+                    "sweep_deg":track.arc.map(|arc|arc.sweep.abs().to_degrees()),
+                    "head_band":finish.map(|style|style.head_band)}),
+                parts:curtain_parts(track,height,curtain.sill,panel_count,finish),
             });
         }
         for slab in &level.slabs {
@@ -457,11 +508,11 @@ fn host(o: &Opening, walls: &[Wall]) -> std::result::Result<(usize, f64), &'stat
 fn wall_mesh(
     material: &'static str,
     f: Frame,
-    length: f64,
-    h: f64,
+    [length, h]: [f64; 2],
     offset: f64,
     thick: f64,
     cuts: &[[f64; 4]],
+    ends: crate::wall_join::WallEnds,
 ) -> Part {
     let mut xs = vec![0.0, length];
     let mut zs = vec![0.0, h];
@@ -483,6 +534,16 @@ fn wall_mesh(
     let mut result = Part::new(material);
     let n = offset - thick / 2.0;
     let s = offset + thick / 2.0;
+    let at = |x: f64, side: usize, z: f64| {
+        let station = if x.abs() < 1e-7 {
+            ends[0][side]
+        } else if (x - length).abs() < 1e-7 {
+            ends[1][side]
+        } else {
+            x
+        };
+        f.at(station, [n, s][side], z)
+    };
     for (i, x) in xs.windows(2).enumerate() {
         for (j, z) in zs.windows(2).enumerate() {
             if !inside(i, j) {
@@ -491,14 +552,14 @@ fn wall_mesh(
             let [a, b] = [x[0], x[1]];
             let [c, d] = [z[0], z[1]];
             let v = [
-                f.at(a, n, c),
-                f.at(b, n, c),
-                f.at(b, s, c),
-                f.at(a, s, c),
-                f.at(a, n, d),
-                f.at(b, n, d),
-                f.at(b, s, d),
-                f.at(a, s, d),
+                at(a, 0, c),
+                at(b, 0, c),
+                at(b, 1, c),
+                at(a, 1, c),
+                at(a, 0, d),
+                at(b, 0, d),
+                at(b, 1, d),
+                at(a, 1, d),
             ];
             for (emit, q) in [
                 (true, [0, 1, 5, 4]),
@@ -625,40 +686,93 @@ fn rotate([x, y]: P, angle: f64) -> P {
     [c * x - s * y, s * x + c * y]
 }
 
-fn curtain_parts(track: CurtainTrack, height: f64, sill: f64, count: usize) -> Vec<Part> {
-    let mut frame = Part::new("window_frame");
-    let mut glass = Part::new("glass");
-    let mut spandrel = Part::new("exterior_wall");
+fn curtain_parts(
+    track: CurtainTrack,
+    height: f64,
+    sill: f64,
+    count: usize,
+    finish: Option<CurtainFinish>,
+) -> Vec<Part> {
+    let mut frame = Part::new(if finish.is_some() {
+        "facade_frame"
+    } else {
+        "window_frame"
+    });
+    let mut glass = Part::new(if finish.is_some() {
+        "facade_glass"
+    } else {
+        "glass"
+    });
+    let mut spandrel = Part::new(if finish.is_some() {
+        "facade_panel"
+    } else {
+        "exterior_wall"
+    });
     let length = track.length;
     let panel = length / count as f64;
-    let rail = 0.055_f64.min(panel / 4.0).min((height - sill) / 6.0);
+    let window_head = height - finish.map_or(0.0, |style| style.head_band);
+    let rail = 0.055_f64.min(panel / 4.0).min((window_head - sill) / 6.0);
+    let shift = finish.map_or(0.0, |style| -0.028 * f64::from(style.exterior_side));
+    let frame_depth = [shift - 0.065, shift + 0.065];
+    let glass_depth = [shift - 0.014, shift + 0.014];
     track.box_at(
         &mut frame,
         [0.0, length],
-        [-0.065, 0.065],
-        [height - rail, height],
+        frame_depth,
+        [window_head - rail, window_head],
     );
-    track.box_at(
-        &mut frame,
-        [0.0, length],
-        [-0.065, 0.065],
-        [sill, sill + rail],
-    );
-    track.box_at(&mut spandrel, [0.0, length], [-0.055, 0.055], [0.0, sill]);
+    track.box_at(&mut frame, [0.0, length], frame_depth, [sill, sill + rail]);
+    if let Some(style) = finish {
+        if window_head - sill >= 0.8 {
+            let transom = window_head - (0.35_f64).min((window_head - sill) / 4.0);
+            track.box_at(
+                &mut frame,
+                [0.0, length],
+                frame_depth,
+                [transom - rail / 2.0, transom + rail / 2.0],
+            );
+        }
+        let side = f64::from(style.exterior_side);
+        let panel_depth = if side > 0.0 {
+            [0.025, 0.175]
+        } else {
+            [-0.175, -0.025]
+        };
+        let backing = if side > 0.0 {
+            [0.0, 0.107]
+        } else {
+            [-0.107, 0.0]
+        };
+        for [low, high] in [[0.0, sill], [window_head, height]] {
+            track.box_at(&mut frame, [0.0, length], backing, [low, high]);
+            let joint = 0.004_f64.min(panel / 16.0);
+            for index in 0..count {
+                let x = index as f64 * panel;
+                track.box_at(
+                    &mut spandrel,
+                    [x + joint, x + panel - joint],
+                    panel_depth,
+                    [low + 0.004, high - 0.004],
+                );
+            }
+        }
+    } else {
+        track.box_at(&mut spandrel, [0.0, length], [-0.055, 0.055], [0.0, sill]);
+    }
     for index in 0..=count {
         let x = index as f64 * panel;
         track.box_at(
             &mut frame,
             [(x - rail / 2.0).max(0.0), (x + rail / 2.0).min(length)],
-            [-0.065, 0.065],
-            [sill + rail, height - rail],
+            frame_depth,
+            [sill + rail, window_head - rail],
         );
         if index < count {
             track.box_at(
                 &mut glass,
                 [x + rail / 2.0, x + panel - rail / 2.0],
-                [-0.014, 0.014],
-                [sill + rail, height - rail],
+                glass_depth,
+                [sill + rail, window_head - rail],
             );
         }
     }
@@ -912,12 +1026,16 @@ fn choose_family<'a>(o: &Opening, families: &'a [Family]) -> Result<Option<&'a F
 }
 
 pub(crate) fn load_asset(file: &Path) -> Result<Part> {
-    let body = if file.extension().is_some_and(|ext| {
+    Ok(parse_obj(&asset_obj(file)?, file, false)?.remove(0))
+}
+
+fn asset_obj(file: &Path) -> Result<String> {
+    if file.extension().is_some_and(|ext| {
         ["fbx", "glb", "gltf"]
             .iter()
             .any(|kind| ext.eq_ignore_ascii_case(kind))
     }) {
-        crate::asset_to_obj(file)?
+        crate::asset_to_obj(file)
     } else {
         ensure!(
             file.extension()
@@ -925,14 +1043,14 @@ pub(crate) fn load_asset(file: &Path) -> Result<Part> {
             "{}：网格支持 FBX、GLB、glTF 或 OBJ",
             file.display()
         );
-        fs::read_to_string(file).with_context(|| format!("读取族几何 {}", file.display()))?
-    };
-    parse_obj(&body, file)
+        fs::read_to_string(file).with_context(|| format!("读取族几何 {}", file.display()))
+    }
 }
 
-fn parse_obj(body: &str, file: &Path) -> Result<Part> {
+fn parse_obj(body: &str, file: &Path, family_materials: bool) -> Result<Vec<Part>> {
     let mut v = Vec::new();
-    let mut part = Part::new("door");
+    let mut parts = BTreeMap::new();
+    let mut material = "door";
     for line in body.lines() {
         let mut words = line
             .split('#')
@@ -963,38 +1081,80 @@ fn parse_obj(body: &str, file: &Path) -> Result<Part> {
                     (3..=4).contains(&face.len()),
                     "族 OBJ 请使用三角面或凸四边面"
                 );
-                part.face(&face);
+                parts
+                    .entry(material)
+                    .or_insert_with(|| Part::new(material))
+                    .face(&face);
+            }
+            Some("usemtl") if family_materials => {
+                material = match words.next() {
+                    Some("glass") => "glass",
+                    Some("door_leaf") => "door_leaf",
+                    Some("door_frame") => "door_frame",
+                    Some("door_hardware") => "door_hardware",
+                    Some("window_frame") => "window_frame",
+                    _ => "door",
+                };
             }
             _ => {}
         }
     }
-    ensure!(!part.i.is_empty(), "没有可用的网格面：{}", file.display());
-    Ok(part)
+    ensure!(!parts.is_empty(), "没有可用的网格面：{}", file.display());
+    Ok(parts.into_values().collect())
 }
 
-fn fit_asset(asset: &Part, frame: Frame, [a, b, c, d]: [f64; 4], kind: Kind, flip: bool) -> Part {
-    let (min, max) = bounds(&asset.v);
-    let centre = (min[1] + max[1]) / 2.0;
-    let v = asset
-        .v
-        .iter()
-        .map(|p| {
-            let x = (p[0] - min[0]) / (max[0] - min[0]);
-            frame.at(
-                a + (b - a) * if flip { 1.0 - x } else { x },
-                (p[1] - centre) * if flip { -1.0 } else { 1.0 },
-                c + (d - c) * (p[2] - min[2]) / (max[2] - min[2]),
-            )
-        })
-        .collect();
-    Part {
-        material: if kind == Kind::Door {
-            "door"
-        } else {
-            "window_frame"
-        },
-        v,
-        i: asset.i.clone(),
+struct FamilyAsset {
+    parts: Vec<Part>,
+    min: V,
+    max: V,
+}
+
+impl FamilyAsset {
+    fn read(file: &Path) -> Result<Self> {
+        let parts = parse_obj(&asset_obj(file)?, file, true)?;
+        let endpoints: Vec<_> = parts
+            .iter()
+            .flat_map(|p| {
+                let (min, max) = bounds(&p.v);
+                [min, max]
+            })
+            .collect();
+        let (min, max) = bounds(&endpoints);
+        ensure!(
+            max[0] - min[0] > 1e-6 && max[2] - min[2] > 1e-6,
+            "门窗族必须沿 X 有宽度、沿 Z 有高度：{}",
+            file.display()
+        );
+        Ok(Self { parts, min, max })
+    }
+
+    fn fit(&self, frame: Frame, [a, b, c, d]: [f64; 4], kind: Kind, flip: bool) -> Vec<Part> {
+        let min = self.min;
+        let max = self.max;
+        let centre = (min[1] + max[1]) / 2.0;
+        self.parts
+            .iter()
+            .map(|part| Part {
+                material: if part.material == "door" && kind == Kind::Window {
+                    "window_frame"
+                } else {
+                    part.material
+                },
+                v: part
+                    .v
+                    .iter()
+                    .map(|p| {
+                        let x = (p[0] - min[0]) / (max[0] - min[0]);
+                        frame.at(
+                            a + (b - a) * if flip { 1.0 - x } else { x },
+                            (p[1] - centre) * if flip { -1.0 } else { 1.0 },
+                            c + (d - c) * (p[2] - min[2]) / (max[2] - min[2]),
+                        )
+                    })
+                    .collect(),
+                i: part.i.clone(),
+            })
+            .collect()
     }
 }
 

@@ -5,14 +5,15 @@
   const names = { wall:"墙体", exterior_wall:"外墙", curtain_wall:"幕墙",door:"门", window:"窗", stair:"楼梯", slab:"楼板", column:"柱", grid:"轴网",
     base_model:"建筑底模",equipment:"设备",pipe:"管道" };
   const colors = { wall:0xe4dfcc, exterior_wall:0xc9d0d8, curtain_wall:0x70aec3,door:0xc7814d, door_frame:0x804725, glass:0x83bdce,
+    door_leaf:0xb9b4a9, door_hardware:0x777e87, facade_panel:0xc9cdd0, facade_frame:0x414b52, facade_glass:0x456179,
     window_frame:0x496773, stair:0x75a8a0, slab:0x82929e, column:0xa6bec6, grid:0x5d8a87,
     base_model:0xb1b4b8,equipment:0x53a8b0,pipe:0xe37352 };
   const labels = { length:"长度", width:"宽度", height:"高度", thickness:"厚度", sill:"窗台高", host:"宿主墙",
     family:"族类型", leaves:"门扇", openings:"洞口数", rise:"楼梯高差", risers:"梯级数", runs:"梯段数",
     riser_height:"级高", to:"目标标高", cad_point:"图纸位置", cad_a:"图纸起点", cad_b:"图纸终点",
     equipment_type:"设备类型", position:"布置位置", rotation_deg:"转角",system:"管道系统",diameter:"外径",from:"起点",
-    area:"板面面积",source:"来源",panels:"竖向分格",radius:"圆弧半径",sweep_deg:"扫角" };
-  const distanceKeys = new Set(["length","width","height","thickness","sill","rise","riser_height","diameter","radius"]);
+    area:"板面面积",source:"来源",panels:"竖向分格",radius:"圆弧半径",sweep_deg:"扫角",head_band:"顶部板带" };
+  const distanceKeys = new Set(["length","width","height","thickness","sill","rise","riser_height","diameter","radius","head_band"]);
   const offline = typeof window.HABITAT_SCENE !== "undefined";
   let data, engine, floor = "", selected = null, top = false, envelope = false, dragging = null;
   let meshes = [], gridLines = [], cutLines = [], referenceLines = [];
@@ -35,9 +36,10 @@
   scene.add(fill);
   const materials = {};
   Object.entries(colors).forEach(([k,color]) => {
-    materials[k] = new THREE.MeshStandardMaterial({color,roughness:0.8,
-      transparent:k==="glass",opacity:k==="glass"?0.55:1,
-      depthWrite:k!=="glass",side:k==="glass"?THREE.DoubleSide:THREE.FrontSide});
+    const isGlass = k==="glass" || k==="facade_glass";
+    materials[k] = new THREE.MeshStandardMaterial({color,roughness:k==="facade_glass"?0.23:0.8,
+      transparent:isGlass,opacity:isGlass?(k==="facade_glass"?0.75:0.55):1,
+      depthWrite:!isGlass,side:isGlass?THREE.DoubleSide:THREE.FrontSide});
   });
   const outline = new THREE.LineBasicMaterial({color:0x21363b,transparent:true,opacity:0.39});
   const guide = new THREE.LineDashedMaterial({color:0x71c4ad,dashSize:0.26,gapSize:0.14,transparent:true,opacity:0.5});
@@ -100,7 +102,7 @@
         mesh.userData.material = mesh.material;
         mesh.userData.element = e;
         group.add(mesh);
-        if (p.material !== "glass" && (data.elements.length<=2200 || e.kind==="equipment")) {
+        if (!["glass","facade_glass"].includes(p.material) && (data.elements.length<=2200 || e.kind==="equipment")) {
           const edgeGeometry = new THREE.EdgesGeometry(geometry,28);
           if (e.kind==="equipment") {
             const vertices = edgeGeometry.getAttribute("position").array;
@@ -182,7 +184,7 @@
     meshes.forEach(m => {
       const e = m.userData.element;
       const isEnvelope = ["exterior_wall","curtain_wall","slab"].includes(e.kind) || e.info.exterior;
-      m.visible = (!level || level === e.level) && filters.get(e.kind) && (!envelope || (isEnvelope && (level || !belowGround.has(e.level))));
+      m.visible = (!level || level === e.level) && filters.get(e.kind) && (!envelope || (isEnvelope && !belowGround.has(e.level)));
     });
     cutLines.forEach(line => {
       const e = line.userData.element;
@@ -193,8 +195,10 @@
     });
     referenceLines.forEach(line => { line.visible = level === line.userData.level; });
     if (selected && !meshes.some(m => m.visible && m.userData.element === selected)) select(null);
-    const n = meshes.filter(m => m.visible).length;
-    $("state").textContent = `${n} 个可见构件 · ${data.levels.length} 层`;
+    const shown = (top ? cutLines : meshes).filter(m => m.visible);
+    const doors = shown.filter(m => m.userData.element.kind === "door").length;
+    const windows = shown.filter(m => m.userData.element.kind === "window").length;
+    $("state").textContent = `${shown.length} 个可见构件 · 门 ${doors} · 窗 ${windows}`;
     render();
   }
 
@@ -277,7 +281,7 @@
       btn.setAttribute("aria-pressed", String(l.id===floor));
       btn.addEventListener("click",() => {
         floor=l.id;
-        if (top && !floor) { setMode(false); return; }
+        if ((top && !floor) || (envelope && floor)) { setMode(false); return; }
         panel(); visible(); fit();
       });
       floors.append(btn);
@@ -346,7 +350,8 @@
     $("top").setAttribute("aria-pressed",String(top));
     $("orbit").setAttribute("aria-pressed",String(!top && !envelope));
     $("envelope").setAttribute("aria-pressed",String(envelope));
-    $("hint").textContent = top ? "1.10 m 剖切 · 拖动平移 · 滚轮缩放" : "拖动旋转 · 右键平移 · 滚轮缩放 · 单击选取";
+    $("hint").textContent = top ? "1.10 m 剖切 · 拖动平移 · 滚轮缩放" :
+      envelope ? "整栋外观 · 选择楼层查看室内门窗" : "拖动旋转 · 右键平移 · 滚轮缩放 · 单击选取";
     panel();
     visible();
     fit();
@@ -456,8 +461,7 @@
     controls(engine.domElement);
     new ResizeObserver(() => { engine.setSize(viewport.clientWidth,viewport.clientHeight,false); render(); }).observe(viewport);
     loadMeshes();
-    if (showEnvelope && !firstDevice) setMode(false,true);
-    else fit();
+    fit();
   }
   init().catch(err => { $("state").textContent = "模型加载失败 · "+err.message; $("state").classList.add("error"); });
 })();

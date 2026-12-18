@@ -198,6 +198,8 @@ pub struct CurtainWall {
     pub panel_width: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arc: Option<CurtainArc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<CurtainFinish>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -205,6 +207,13 @@ pub struct CurtainArc {
     pub center: P,
     /// Signed angle from the start point to the end point, in radians.
     pub sweep: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct CurtainFinish {
+    pub head_band: f64,
+    /// Left (+1) or right (-1) of the curtain path, looking from a toward b.
+    pub exterior_side: i8,
 }
 
 fn panel_width() -> f64 {

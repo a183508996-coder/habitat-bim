@@ -40,7 +40,9 @@ $bim = '.\habitat-bim.exe'
 
 - 默认角色覆盖墙中心线、双线墙、外墙、楼梯梯段、门窗、闭合楼板和板洞、柱、轴网及幕墙。详见 [README 的 CAD 说明](../README.md#cad-图纸)。
 - 使用 `grid_layers` 指定图层与轴号，或填写至少两个共名 `anchors`。锚点使用米制图纸坐标。对齐失败时检查轴号、基准点与坐标单位，再调整清单。
+- 建模会合并同层、等厚、上下标高相同的连续共线直墙，并保留门窗洞口。检查 `scene.json` 的墙体 `info.source_walls` 可追溯原墙段，门窗的 `info.host` 指向合并后的墙，`info.source_host` 保存原宿主。GLB 中这些字段在构件的 `extras.parameters` 下。
 - `BIM-CURTAIN` 支持平面 DXF `ARC`。项目里的 `curtain_walls[].arc` 记录 `center: [x, y]` 和有符号 `sweep`，单位分别是米和弧度。端点 `a`、`b` 必须在同一圆弧上。用 [facade-drawings.json](../examples/facade-drawings.json) 可复现 2.8 m、90° 的转角、两侧直幕墙与楼板。
+- 幕墙可选用 `finish: { "head_band": 0.4, "exterior_side": -1 }` 生成分缝板带和蓝灰玻璃。`head_band` 是顶部板带高度，`sill` 是底部板带高度，`panel_width` 是目标分格宽度，单位为米。从 `a` 朝 `b` 看时，`exterior_side` 的 `1` 表示左侧，`-1` 表示右侧。尺寸以立面图为准，只有照片时记录估算值。
 - 天正 DWG 可以用 `extract-tch` 提取，或先导出建筑平面 ASCII DXF。每层图纸独立时优先用普通导入清单。单个 DXF 有多张图框时，`tools/prepare_t3.py` 可以按每层 `bounds` 和 `block` 预处理。其楼层范围使用图纸毫米坐标，`shift` 以米填写。每张图纸都需要重新确认图框范围和轴网。
 - 已知楼板闭合多段线句柄或需恢复天正幕墙弧线时，可用 `tools/prepare_envelope.py`。其配置 `levels` 是以楼层 ID 为键的对象，各层含毫米坐标 `bounds: [xmin, ymin, xmax, ymax]`，可选 `plates` 与 `holes` 填闭合多段线句柄。可用 `--curtains-only` 基于现有楼板更新幕墙。
 
