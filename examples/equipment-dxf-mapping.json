@@ -1,0 +1,32 @@
+{
+  "level": "F1",
+  "equipment_types": [
+    {
+      "id": "sample-unit",
+      "mesh": "equipment.obj",
+      "ports": {
+        "out": [
+          0.36,
+          0,
+          0.35
+        ],
+        "in": [
+          -0.36,
+          0,
+          0.35
+        ]
+      }
+    }
+  ],
+  "equipment_blocks": {
+    "UNIT-A": "sample-unit",
+    "UNIT-B": "sample-unit"
+  },
+  "pipe_layers": {
+    "BIM-PIPES": {
+      "system": "样例配管",
+      "diameter": 0.09,
+      "elevation": 0.35
+    }
+  }
+}

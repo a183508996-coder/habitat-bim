@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:habitat-bim:layout:1",
+  "title": "Habitat BIM equipment and pipe layout",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "base_models": { "type": "array", "items": { "$ref": "#/$defs/base" } },
+    "equipment_types": { "type": "array", "items": { "$ref": "#/$defs/type" } },
+    "equipment": { "type": "array", "items": { "$ref": "#/$defs/equipment" } },
+    "pipes": { "type": "array", "items": { "$ref": "#/$defs/pipe" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1 },
+    "xyz": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "base": {
+      "type": "object",
+      "required": ["id", "level", "mesh"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "level": { "$ref": "#/$defs/id" },
+        "mesh": { "type": "string", "minLength": 1, "description": "OBJ, FBX, GLB or glTF path relative to this layout." },
+        "at": { "$ref": "#/$defs/xyz", "default": [0, 0, 0] },
+        "rotation_deg": { "type": "number", "default": 0 },
+        "unit_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1 }
+      }
+    },
+    "type": {
+      "type": "object",
+      "required": ["id", "mesh"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "mesh": { "type": "string", "minLength": 1 },
+        "unit_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1 },
+        "ports": { "type": "object", "description": "Port positions in metres in equipment-local axes.", "additionalProperties": { "$ref": "#/$defs/xyz" } }
+      }
+    },
+    "equipment": {
+      "type": "object",
+      "required": ["id", "level", "equipment_type", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": ["string", "null"] },
+        "level": { "$ref": "#/$defs/id" },
+        "equipment_type": { "$ref": "#/$defs/id" },
+        "at": { "$ref": "#/$defs/xyz", "description": "XY in coordinate_space and level-relative Z in metres." },
+        "coordinate_space": { "enum": ["building", "drawing"], "default": "building", "description": "Drawing uses the original floor plan coordinate system in metres." },
+        "rotation_deg": { "type": "number", "default": 0 }
+      }
+    },
+    "endpoint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["equipment", "port"],
+          "additionalProperties": false,
+          "properties": {
+            "equipment": { "$ref": "#/$defs/id" },
+            "port": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["point"],
+          "additionalProperties": false,
+          "properties": { "point": { "$ref": "#/$defs/xyz", "description": "Absolute aligned building XYZ, metres." } }
+        }
+      ]
+    },
+    "pipe": {
+      "type": "object",
+      "required": ["id", "level", "system", "diameter", "from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "level": { "$ref": "#/$defs/id" },
+        "system": { "$ref": "#/$defs/id" },
+        "diameter": { "type": "number", "exclusiveMinimum": 0, "description": "Physical outside diameter, metres." },
+        "from": { "$ref": "#/$defs/endpoint" },
+        "to": { "$ref": "#/$defs/endpoint" },
+        "via": { "type": "array", "items": { "$ref": "#/$defs/xyz" }, "description": "Ordered points in aligned building XYZ, metres." }
+      }
+    }
+  }
+}

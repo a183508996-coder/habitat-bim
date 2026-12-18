@@ -1,0 +1,19 @@
+{
+  "name": "两层住宅 · 平面校验样例",
+  "default_storey_height": 3.3,
+  "grid_tolerance": 0.005,
+  "family_library": "families.json",
+  "levels": [
+    {
+      "id": "F1",
+      "label": "首层",
+      "file": "floor-1.dxf"
+    },
+    {
+      "id": "F2",
+      "label": "二层",
+      "file": "floor-2.dxf",
+      "alignment": "grid"
+    }
+  ]
+}

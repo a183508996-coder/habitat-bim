@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>筑图 · 建筑模型工作台</title>
+<style>
+:root{color-scheme:dark;--bg:#111820;--panel:#18222c;--line:#2b3945;--soft:#a1b0b9;--white:#edf3f3;--mint:#92dfc5;--warning:#f1c577;font:14px "Microsoft YaHei UI","Noto Sans SC",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);height:100dvh;min-height:520px;display:grid;grid-template-rows:68px 1fr 31px}button,input,a{font:inherit}button,a{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:4px}
+header{display:flex;align-items:center;gap:18px;padding:0 22px;background:#151e27;border-bottom:1px solid var(--line);min-width:0}.identity{display:flex;align-items:center;gap:11px;font-weight:650;white-space:nowrap;letter-spacing:.09em}.identity i{width:28px;height:28px;display:grid;place-items:center;color:#122a25;background:var(--mint);border-radius:7px;font-style:normal;letter-spacing:0;font-size:16px}.project{border-left:1px solid var(--line);padding-left:18px;min-width:0;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.actions{margin-left:auto;display:flex;gap:8px}.btn{background:#243541;color:var(--white);border:1px solid #364b58;border-radius:6px;padding:8px 12px;line-height:1.2;text-decoration:none;white-space:nowrap}.btn:hover{background:#314856}.primary{color:#122923;background:var(--mint);border-color:var(--mint);font-weight:650}.primary:hover{background:#b0f0d9}
+main{min-height:0;display:grid;grid-template-columns:228px minmax(0,1fr) 248px}.panel{background:var(--panel);min-height:0;overflow:auto}.left{border-right:1px solid var(--line)}.right{border-left:1px solid var(--line)}.section{padding:20px 16px;border-bottom:1px solid var(--line)}.section h2{font-size:12px;margin:0 0 12px;font-weight:650;letter-spacing:.1em;color:var(--soft)}.section p{line-height:1.55;margin:8px 0;color:var(--soft)}.floor{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;color:var(--white);background:none;border:1px solid transparent;border-radius:6px;text-align:left;padding:9px 9px;margin:2px 0}.floor:hover{background:#243441}.floor[aria-pressed=true]{background:#263e42;border-color:#3b645e;color:#c0f3e3}.floor small{font:11px ui-monospace,Consolas,monospace;color:var(--soft);white-space:nowrap}.check{display:flex;align-items:center;gap:8px;margin:8px 0;color:#d5e0e2}.check input{accent-color:#83d6ba;margin:0 4px 0 0}.swatch{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--swatch,#b1cdca)}
+.viewport{min-width:0;min-height:0;position:relative;isolation:isolate;background:#101922}.viewport canvas{display:block;width:100%;height:100%;touch-action:none;outline:0}.tools{position:absolute;z-index:1;top:14px;left:14px;display:flex;gap:6px}.tools .btn{font-size:12px;background:#17232e}.tools .btn[aria-pressed=true]{border-color:#81cbbb;color:var(--mint)}.hint{position:absolute;z-index:1;bottom:12px;left:14px;margin:0;background:#15212bda;border:1px solid #334551;padding:7px 10px;border-radius:5px;color:#b9c8cc;font-size:11px;pointer-events:none}.tag{position:absolute;z-index:1;top:17px;right:17px;color:#a9c5c7;font:12px ui-monospace,Consolas,monospace;pointer-events:none}
+.selection-title{font-size:18px;font-weight:650;overflow-wrap:anywhere}dl{font-size:12px;display:grid;grid-template-columns:minmax(65px,auto) minmax(0,1fr);gap:8px;margin:14px 0 0}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere;text-align:right;font:12px ui-monospace,Consolas,monospace}.field{display:flex;align-items:center;gap:8px;margin:9px 0}.field label{flex:1;font-size:12px}.field input{width:72px;background:var(--bg);border:1px solid #3b505e;color:var(--white);padding:6px 8px;border-radius:5px;font:13px ui-monospace,Consolas,monospace}.field small{color:var(--soft)}.save{width:100%;margin-top:7px}.note{font-size:12px}.warnings{padding-left:17px;margin:6px 0;color:#d6c6a5;font-size:12px;line-height:1.55;max-height:225px;overflow:auto}.warnings li+li{margin-top:7px}.error{color:#ffac9e!important}.count{color:var(--warning)}footer{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#151e27;border-top:1px solid var(--line);padding:0 13px;color:#a9bbc1;font-size:11px}.footer-state:before{content:"";display:inline-block;background:var(--mint);height:6px;width:6px;border-radius:50%;margin-right:7px}
+[hidden]{display:none!important}@media(max-width:980px){main{grid-template-columns:158px minmax(0,1fr) 202px}.section{padding:15px 11px}}@media(max-width:700px){body{height:auto;min-height:100dvh;display:block}header{height:60px;padding:0 10px;gap:8px}.project{padding-left:8px}.actions .btn{padding:6px 8px;font-size:12px}main{grid-template-columns:118px minmax(0,1fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;border-left:none}.viewport{height:62dvh;min-height:310px}.tag{display:none}.hint{left:6px}.tools{left:6px;top:7px;gap:4px}.tools .btn{padding:7px 6px}footer{min-height:28px}}
+</style>
+<header>
+  <div class="identity"><i aria-hidden="true">筑</i><span>筑图</span></div>
+  <div class="project" id="project">建筑模型工作台</div>
+  <div class="actions">
+    <a id="mtl" class="btn" href="/building.mtl" download>MTL</a>
+    <a id="obj" class="btn" href="/building.obj" download>OBJ</a>
+    <a id="glb" class="btn primary" href="/building.glb" download>导出 GLB</a>
+  </div>
+</header>
+<main>
+  <aside class="panel left">
+    <section class="section"><h2>楼层</h2><div id="floors"></div></section>
+    <section class="section"><h2>显示构件</h2><div id="filters"></div></section>
+  </aside>
+  <section class="viewport" id="viewport" aria-label="建筑模型">
+    <div class="tools" aria-label="视图">
+      <button class="btn" id="orbit" aria-pressed="true">三维</button>
+      <button class="btn" id="top" aria-pressed="false">平面</button>
+      <button class="btn" id="envelope" aria-pressed="false" hidden>外观</button>
+      <select class="btn" id="elevation" aria-label="立面方向" hidden>
+        <option value="">立面方向</option>
+        <option value="0">从 +X 看</option>
+        <option value="90">从 +Y 看</option>
+        <option value="180">从 −X 看</option>
+        <option value="270">从 −Y 看</option>
+      </select>
+      <button class="btn" id="fit">适配</button>
+    </div>
+    <div class="tag" id="axis-label">Z↑　米</div>
+    <p class="hint" id="hint">拖动旋转 · 右键平移 · 滚轮缩放 · 单击选取</p>
+  </section>
+  <aside class="panel right">
+    <section class="section"><h2>构件属性</h2><div id="selection"><p>单击模型查看尺寸与构件关系。</p></div></section>
+    <section class="section"><h2>楼层设置</h2><form id="heights"></form><p id="edit-state" class="note" role="status"></p></section>
+    <section class="section"><h2>图纸复核 <span id="warning-count" class="count"></span></h2><ul class="warnings" id="warnings"></ul><p id="clean" class="note" hidden>当前没有导入提示。</p></section>
+  </aside>
+</main>
+<footer><span class="footer-state" id="state" role="status">正在加载模型</span><span>建筑坐标 · Z 轴向上</span></footer>
+<script>/* BUNDLE */</script>
+</html>

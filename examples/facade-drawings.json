@@ -1,0 +1,7 @@
+{
+  "name": "圆弧幕墙与楼板示例",
+  "default_storey_height": 3.3,
+  "levels": [
+    { "id": "F1", "label": "首层", "file": "facade.dxf" }
+  ]
+}

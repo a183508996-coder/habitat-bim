@@ -1,0 +1,32 @@
+[
+  {
+    "id": "榉木单扇门",
+    "kind": "door",
+    "leaves": 1,
+    "tags": [
+      "D-090"
+    ],
+    "width": 0.9,
+    "height": 2.15,
+    "mesh": "single-door.obj"
+  },
+  {
+    "id": "双扇门",
+    "kind": "door",
+    "leaves": 2,
+    "tags": [
+      "D-180"
+    ],
+    "width": 1.8,
+    "height": 2.15
+  },
+  {
+    "id": "两分格固定窗",
+    "kind": "window",
+    "tags": [
+      "W-180"
+    ],
+    "width": 1.8,
+    "height": 1.42
+  }
+]

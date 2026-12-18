@@ -1,0 +1,11 @@
+/target/
+/out/
+/dist/
+/open-projects.cmd
+/examples/user-*.json
+/examples/tianzheng-drawings.json
+__pycache__/
+*.pyc
+*.dwg
+*.tch
+*.blend

@@ -1,0 +1,24 @@
+{
+  "equipment_types": [
+    {
+      "id": "sample-unit",
+      "mesh": "equipment.obj",
+      "ports": { "out": [0.36, 0, 0.35], "in": [-0.36, 0, 0.35] }
+    }
+  ],
+  "equipment": [
+    { "id": "EQ-01", "label": "设备 A", "level": "F1", "equipment_type": "sample-unit", "at": [0.85, 1.0, 0.0] },
+    { "id": "EQ-02", "label": "设备 B", "level": "F1", "equipment_type": "sample-unit", "at": [6.5, 2.0, 0.0] }
+  ],
+  "pipes": [
+    {
+      "id": "P-01",
+      "level": "F1",
+      "system": "样例配管",
+      "diameter": 0.09,
+      "from": { "equipment": "EQ-01", "port": "out" },
+      "via": [[2.0, 1.0, 0.35], [2.0, 2.0, 0.35]],
+      "to": { "equipment": "EQ-02", "port": "in" }
+    }
+  ]
+}
