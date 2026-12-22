@@ -73,4 +73,4 @@ cargo test --locked
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\package-windows.ps1
 ```
 
-打包脚本需要 Rust 的 `x86_64-pc-windows-msvc` 目标和 MSVC 工具链。在 `dist` 生成 ZIP 与 SHA-256 校验文件。项目实例、用户图纸及本地导出目录留在本地。便携包附带第三方依赖许可。
+打包脚本需要 Rust 的 `x86_64-pc-windows-msvc` 目标、MSVC 工具链及用于编译程序图标的 Windows SDK。在 `dist` 生成 ZIP 与 SHA-256 校验文件。项目实例、用户图纸及本地导出目录留在本地。便携包附带第三方依赖许可。

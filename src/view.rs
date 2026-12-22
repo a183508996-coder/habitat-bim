@@ -15,15 +15,20 @@ use std::{
 };
 
 const PAGE: &str = include_str!("viewer/index.html");
+const ICON: &str = include_str!("viewer/icon-data-url.txt");
 const THREE: &str = include_str!("viewer/three.min.js");
 const UI: &str = include_str!("viewer/view.js");
 
+fn page(bundle: &str) -> String {
+    PAGE.replace("__APP_ICON__", ICON.trim())
+        .replace("/* BUNDLE */", bundle)
+}
+
 pub fn offline(scene: &Scene) -> Result<String> {
     let source = serde_json::to_string(scene)?.replace('<', "\\u003c");
-    Ok(PAGE.replace(
-        "/* BUNDLE */",
-        &format!("{THREE}\nwindow.HABITAT_SCENE = {source};\n{UI}"),
-    ))
+    Ok(page(&format!(
+        "{THREE}\nwindow.HABITAT_SCENE = {source};\n{UI}"
+    )))
 }
 
 pub fn serve(file: &Path, port: u16, open: bool) -> Result<()> {
@@ -32,7 +37,7 @@ pub fn serve(file: &Path, port: u16, open: bool) -> Result<()> {
     let mut scene = mesh::build(&plan, parent(&saved))?;
     let listener = TcpListener::bind(("127.0.0.1", port)).context("本地预览端口不可用")?;
     let addr = listener.local_addr()?;
-    let page = PAGE.replace("/* BUNDLE */", &format!("{THREE}\n{UI}"));
+    let page = page(&format!("{THREE}\n{UI}"));
     println!("模型工作台 http://{addr}（Ctrl+C 关闭）");
     if open {
         let command = if cfg!(target_os = "windows") {
