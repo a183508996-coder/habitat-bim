@@ -6,9 +6,27 @@ $target = 'x86_64-pc-windows-msvc'
 $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
 $stage = Join-Path $tempRoot ('habitat-release-' + [Guid]::NewGuid())
 $null = New-Item -ItemType Directory -Path $stage
+$previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$separator = [char]0x1f
 
 Push-Location -LiteralPath $root
 try {
+    $flags = if ($previousFlags) { $previousFlags -split $separator } else { $env:RUSTFLAGS -split '\s+' }
+    $flags = @($flags | Where-Object { $_ })
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    # Rust includes dependency paths in panic locations, even in release binaries.
+    foreach ($mapping in @(
+        @{ Path = $env:USERPROFILE; Label = '/build-home' },
+        @{ Path = $cargoHome; Label = '/cargo' },
+        @{ Path = $root; Label = '/habitat-bim' }
+    )) {
+        $native = [IO.Path]::GetFullPath($mapping.Path).TrimEnd([char[]]'\/')
+        $prefixes = @($native, $native.Replace('\','/'), "\\?\$native") | Select-Object -Unique
+        foreach ($prefix in $prefixes) {
+            $flags += "--remap-path-prefix=$prefix=$($mapping.Label)"
+        }
+    }
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join $separator
     & $Cargo build --locked --release --target $target
     if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed.' }
 
@@ -21,6 +39,16 @@ try {
     $null = New-Item -ItemType Directory -Path $package
 
     $binary = Join-Path $metadata.target_directory "$target/release/habitat-bim.exe"
+    $binaryBytes = [IO.File]::ReadAllBytes($binary)
+    $privatePath = '(?i)[A-Z]:[\\/](?:Users|Documents and Settings)[\\/]'
+    $encodings = @(
+        [Text.Encoding]::UTF8.GetString($binaryBytes),
+        [Text.Encoding]::Unicode.GetString($binaryBytes),
+        [Text.Encoding]::Unicode.GetString($binaryBytes, 1, $binaryBytes.Length - 1)
+    )
+    if ($encodings | Where-Object { $_ -match $privatePath }) {
+        throw 'The Windows executable contains a local user path.'
+    }
     Copy-Item -LiteralPath $binary -Destination $package
     $files = @(
         'README.md', 'AGENTS.md', 'docs/AI.md', 'layout.schema.json', 'open-demo.cmd', 'open-project.cmd',
@@ -68,6 +96,7 @@ try {
     "$hash  $name.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ASCII
     Write-Output $archive
 } finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
     Pop-Location
     $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
     if ((Split-Path -Parent $resolvedStage) -eq $tempRoot -and
