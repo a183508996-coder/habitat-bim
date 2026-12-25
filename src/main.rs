@@ -3,6 +3,7 @@ mod export;
 mod mep;
 mod mesh;
 mod model;
+mod process;
 #[cfg(test)]
 mod tests;
 mod tianzheng;
@@ -32,6 +33,7 @@ const USAGE: &str = "Habitat BIM\n\
   habitat-bim layout-schema\n\
   habitat-bim validate project.json\n\
   habitat-bim build project.json output-directory\n\
+  habitat-bim save-process project.json process-directory\n\
   habitat-bim view project.json [port] [--open]\n";
 
 fn main() {
@@ -121,6 +123,11 @@ fn run() -> Result<()> {
             let scene = mesh::build(&load(input)?, parent(input))?;
             println!("{}", model_summary(&scene));
         }
+        ("save-process", 3) => {
+            let input = Path::new(&args[1]);
+            let path = process::save(&load(input)?, parent(input), Path::new(&args[2]), None)?;
+            println!("{}", serde_json::json!({"project": path}));
+        }
         ("build", 3) => {
             let input = Path::new(&args[1]);
             let scene = mesh::build(&load(input)?, parent(input))?;
@@ -171,7 +178,13 @@ fn model_summary(scene: &mesh::Scene) -> serde_json::Value {
     for element in &scene.elements {
         *kinds.entry(&element.kind).or_insert(0) += 1;
     }
-    serde_json::json!({"name":scene.name,"levels":scene.levels.len(),"elements":kinds,"warnings":scene.warnings.len()})
+    let grid_residuals: std::collections::BTreeMap<_, _> = scene
+        .levels
+        .iter()
+        .map(|level| (&level.id, level.grid_error))
+        .collect();
+    serde_json::json!({"name":scene.name,"levels":scene.levels.len(),"elements":kinds,"warnings":scene.warnings.len(),
+        "world_origin_in_project_m":[scene.origin[0],scene.origin[1],scene.elevation_origin], "grid_residuals_m":grid_residuals})
 }
 
 pub(crate) fn parent(path: &Path) -> &Path {

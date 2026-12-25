@@ -146,10 +146,29 @@ def xy_points(ring):
     return [[round(x,6),round(y,6)] for x,y in list(ring.coords)[:-1]]
 
 
-def from_adjacent(polygon, old, new):
-    a=old["anchors"]["grid-0"]
-    b=new["anchors"]["grid-0"]
-    return affinity.translate(polygon,b[0]-a[0],b[1]-a[1])
+def from_adjacent(polygon, old, new, tolerance):
+    original = old.get("anchors", {})
+    destination = new.get("anchors", {})
+    names = sorted(original.keys() & destination.keys())
+    if len(names) < 2:
+        raise ValueError(f'{old["id"]} 和 {new["id"]} 缺少用于传递楼板的共名轴网交点')
+    points = [original[k] for k in names]
+    targets = [destination[k] for k in names]
+    ax, ay = (sum(row[i] for row in points) / len(points) for i in range(2))
+    bx, by = (sum(row[i] for row in targets) / len(targets) for i in range(2))
+    dot = cross = 0.0
+    for (x, y), (u, v) in zip(points, targets):
+        dot += (x-ax)*(u-bx) + (y-ay)*(v-by)
+        cross += (x-ax)*(v-by) - (y-ay)*(u-bx)
+    norm = math.hypot(dot, cross)
+    if norm < 1e-6:
+        raise ValueError("共名轴网交点重合")
+    c, s = dot / norm, cross / norm
+    tx, ty = bx-c*ax+s*ay, by-s*ax-c*ay
+    if any(math.hypot(c*x-s*y+tx-u, s*x+c*y+ty-v) > 2*tolerance
+           for (x, y), (u, v) in zip(points, targets)):
+        raise ValueError("相邻楼层轴网超差，无法传递楼板轮廓")
+    return affinity.affine_transform(polygon, [c,-s,s,c,tx,ty])
 
 
 def matching_wall_fragments(arc, wall_axes):
@@ -246,6 +265,7 @@ def update_curtains(level, rule, rails, arcs, boundary):
 
 
 def apply_envelope(doc,project,cfg,curtains_only=False):
+    tolerance=project.get("grid_tolerance",.035)
     levels={l["id"]:l for l in project["levels"]}
     rules=cfg["levels"]
     bound={k:tuple(rule["bounds"]) for k,rule in rules.items()}
@@ -271,7 +291,7 @@ def apply_envelope(doc,project,cfg,curtains_only=False):
         individual=[(contour(doc,h),"CAD 闭合轮廓 "+h) for h in rule.get("plates",[])]
         if rule.get("projected_plate"):
             parent,handle=rule["projected_plate"]
-            projected=from_adjacent(contour(doc,handle),levels[parent],level)
+            projected=from_adjacent(contour(doc,handle),levels[parent],level,tolerance)
             supported=projected.boundary.intersection(mass.buffer(1.4)).length/projected.length
             if supported>=.35:
                 individual.append((projected,"依据同轴闭合轮廓 "+handle+f" 和本层墙线推定，边线吻合 {supported:.0%}"))
@@ -285,7 +305,7 @@ def apply_envelope(doc,project,cfg,curtains_only=False):
                         individual.append((part,"原图墙线和外轮廓推定"))
         holes=list(raw_holes[key])
         for parent in rule.get("holes_from",[]):
-            holes.extend(from_adjacent(p,levels[parent],level) for p in raw_holes[parent])
+            holes.extend(from_adjacent(p,levels[parent],level,tolerance) for p in raw_holes[parent])
         prior=unary_union([Polygon(s["outline"],s.get("holes",[])) for s in level.get("slabs",[])])
         new=[]
         for polygon,source in individual:

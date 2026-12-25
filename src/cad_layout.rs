@@ -1,7 +1,7 @@
 use super::{Entity, dxf_scale, has_bulge, read};
 use crate::{
     mep::{self, CoordinateSpace, Endpoint, Equipment, EquipmentType, Layout, Pipe},
-    model::{Plan, V, placements, plan_origin, sub, valid_size},
+    model::{Plan, V, placements, sub, valid_size, world_origin},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
@@ -39,8 +39,10 @@ fn default_port_snap() -> f64 {
 pub fn layout_from_dxf(file: &Path, plan: &Plan, rules: LayoutRules) -> Result<Layout> {
     let drawing = read(file)?;
     let scale = dxf_scale(rules.millimeters_per_unit, drawing.units)?;
-    let origin = plan_origin(plan);
-    let level = placements(plan)?
+    let placed = placements(plan)?;
+    let [x, y, _] = world_origin(plan, &placed);
+    let origin = [x, y];
+    let level = placed
         .into_iter()
         .find(|l| l.id == rules.level)
         .with_context(|| format!("找不到设备图对应楼层 {}", rules.level))?;

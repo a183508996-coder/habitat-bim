@@ -37,8 +37,55 @@ pub struct Plan {
     #[serde(default = "default_grid_tolerance")]
     pub grid_tolerance: f64,
     pub levels: Vec<Level>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbench: Option<Workbench>,
     #[serde(default, skip_serializing_if = "crate::mep::Layout::is_empty")]
     pub layout: crate::mep::Layout,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Workbench {
+    pub floor: String,
+    pub mode: ViewMode,
+    pub center: V,
+    pub theta: f64,
+    pub pitch: f64,
+    pub range: f64,
+    pub clipping: Option<[f64; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewMode {
+    Orbit,
+    Plan,
+    Envelope,
+}
+
+impl Workbench {
+    pub fn validate(&self, plan: &Plan) -> Result<()> {
+        ensure!(
+            self.floor.is_empty() || plan.levels.iter().any(|l| l.id == self.floor),
+            "视图指定了不存在的楼层"
+        );
+        ensure!(
+            self.center.iter().all(|v| v.is_finite())
+                && self.theta.is_finite()
+                && (0.0..=1.56).contains(&self.pitch)
+                && (0.2..=20000.0).contains(&self.range),
+            "摄像机参数无效"
+        );
+        ensure!(
+            self.clipping.is_none_or(|[near, far]| near.is_finite()
+                && far.is_finite()
+                && near >= -100000.0
+                && far <= 100000.0
+                && far - near >= 0.01 - 1e-9),
+            "剪切深度无效"
+        );
+        Ok(())
+    }
 }
 fn default_height() -> f64 {
     3.3
@@ -304,7 +351,7 @@ pub fn placements(plan: &Plan) -> Result<Vec<Placement>> {
             "楼层需按标高升序输入：{}",
             level.id
         );
-        let (transform, grid_error) = if index == 0 || level.alignment == Some(Alignment::Shared) {
+        let (transform, grid_error) = if index == 0 {
             (Transform::IDENTITY, None)
         } else {
             let source = anchors(level)?;
@@ -314,7 +361,7 @@ pub fn placements(plan: &Plan) -> Result<Vec<Placement>> {
                 .collect();
             ensure!(
                 pairs.len() >= 2,
-                "{} 找不到两个共名轴网交点。请在两层填写 anchors，或在已共用坐标时声明 alignment: shared",
+                "{} 找不到两个共名轴网控制点。请提供共名轴网交点或在基准层和本层填写对应的 anchors",
                 level.id
             );
             let (transform, error) = fit(&pairs)?;
@@ -414,9 +461,15 @@ pub fn valid_size(n: f64) -> bool {
     n.is_finite() && n > 1e-5 && n < 1e6
 }
 
-pub fn plan_origin(plan: &Plan) -> P {
+pub fn world_origin(plan: &Plan, placed: &[Placement]) -> V {
     plan.levels
-        .first()
-        .and_then(|l| l.walls.first())
-        .map_or([0.0; 2], |w| w.a)
+        .iter()
+        .zip(placed)
+        .find_map(|(level, position)| {
+            level.walls.first().map(|wall| {
+                let [x, y] = position.transform.apply(wall.a);
+                [x, y, position.elevation + wall.base]
+            })
+        })
+        .unwrap_or([0.0; 3])
 }

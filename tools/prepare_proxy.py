@@ -14,7 +14,7 @@ import struct
 import ezdxf
 from ezdxf import bbox
 from ezdxf.math import Matrix44
-from prepare_t3 import layer, lines, metres, stairs, xy
+from prepare_t3 import layer, lines, metres, require_anchors, stairs, xy
 
 
 def proxy(entity):
@@ -235,11 +235,10 @@ def write_levels(doc, walls, openings, config, output):
                    for e in doc.blocks.get(grid_name) for a,b in lines(e)]
         else:
             grids=[]
-        dx,dy=level.get("shift",[0,0])
         plans.append({"id":level["id"],"label":level["label"],"source":config["source"],"alignment":"grid",
                       "elevation":level.get("elevation"),"height":level.get("height"),"walls":selected,"openings":inserted,
                       "grids":grids,"reference":reference,"stairs":stepped,
-                      "anchors":{"A":[-dx,-dy],"B":[40-dx,-dy],"C":[-dx,30-dy]},
+                      "anchors":level.get("anchors",{}),
                       "warnings":["已从天正代理记录恢复墙线端点，墙厚按本层暂定值生成。墙端接合及曲墙弧度待复核。",
                                   f"已在可核实的墙上放置 {len(inserted)} 个门窗。平面中心来自图纸，洞口大小暂用引用族标称尺寸。",
                                   f"已建模直线表达的 {len(stepped)} 组踏步。其余楼梯、平台和楼板待补，已保留可提取的楼梯原图线。"]})
@@ -255,6 +254,8 @@ def main():
     args.add_argument("output",type=Path,nargs="?")
     args=args.parse_args()
     cfg=json.loads(args.config.read_text(encoding="utf-8-sig"))
+    if args.output and len(cfg["levels"])>1:
+        require_anchors(cfg["levels"])
     doc=ezdxf.readfile(args.source)
     walls,opening_candidates,reject=model_walls(doc,cfg["roots"],cfg.get("survey_x",[-1e8,1e8]))
     buckets=defaultdict(list)

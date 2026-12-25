@@ -46,6 +46,39 @@ fn floor_alignment_preserves_plan_lengths_and_opening_widths() {
 }
 
 #[test]
+fn shared_coordinates_cannot_bypass_grid_alignment_and_wall_base_is_world_zero() {
+    let (mut plan, root) = demo();
+    plan.levels[1].alignment = Some(crate::model::Alignment::Shared);
+    let placement = crate::model::placements(&plan).unwrap();
+    assert!(placement[1].grid_error.is_some_and(|error| error < 1e-6));
+
+    plan.levels[0].elevation = Some(-6.0);
+    let first = plan.levels[0].walls[0].a;
+    let scene = mesh::build(&plan, &root).unwrap();
+    assert_eq!(scene.origin, first);
+    assert_eq!(scene.elevation_origin, -6.0);
+    assert_eq!(scene.levels[0].elevation, 0.0);
+    assert!((scene.levels[1].elevation - 3.3).abs() < 1e-8);
+    let first_id = &plan.levels[0].walls[0].id;
+    let wall = scene
+        .elements
+        .iter()
+        .find(|e| e.level == "F1" && &e.id == first_id)
+        .unwrap();
+    assert_eq!(wall.info["a"], serde_json::json!([0.0, 0.0]));
+
+    plan.levels[1].anchors.clear();
+    plan.levels[1].grids.clear();
+    assert!(
+        mesh::build(&plan, &root)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("共名轴网")
+    );
+}
+
+#[test]
 fn editing_assumed_height_moves_upper_level_and_stairs_without_changing_xy() {
     let (mut plan, path) = demo();
     let baseline = mesh::build(&plan, &path).unwrap();

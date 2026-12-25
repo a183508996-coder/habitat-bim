@@ -281,6 +281,7 @@ pub fn import(job: Job, root: &Path) -> Result<Plan> {
         default_storey_height: job.default_storey_height.unwrap_or(3.3),
         grid_tolerance: job.grid_tolerance.unwrap_or(0.035),
         layout: Default::default(),
+        workbench: None,
     })
 }
 

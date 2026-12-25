@@ -13,6 +13,9 @@ main{min-height:0;display:grid;grid-template-columns:228px minmax(0,1fr) 248px}.
 .selection-title{font-size:18px;font-weight:650;overflow-wrap:anywhere}dl{font-size:12px;display:grid;grid-template-columns:minmax(65px,auto) minmax(0,1fr);gap:8px;margin:14px 0 0}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere;text-align:right;font:12px ui-monospace,Consolas,monospace}.field{display:flex;align-items:center;gap:8px;margin:9px 0}.field label{flex:1;font-size:12px}.field input{width:72px;background:var(--bg);border:1px solid #3b505e;color:var(--white);padding:6px 8px;border-radius:5px;font:13px ui-monospace,Consolas,monospace}.field small{color:var(--soft)}.save{width:100%;margin-top:7px}.note{font-size:12px}.warnings{padding-left:17px;margin:6px 0;color:#d6c6a5;font-size:12px;line-height:1.55;max-height:225px;overflow:auto}.warnings li+li{margin-top:7px}.error{color:#ffac9e!important}.count{color:var(--warning)}footer{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#151e27;border-top:1px solid var(--line);padding:0 13px;color:#a9bbc1;font-size:11px}.footer-state:before{content:"";display:inline-block;background:var(--mint);height:6px;width:6px;border-radius:50%;margin-right:7px}
 [hidden]{display:none!important}@media(max-width:980px){main{grid-template-columns:158px minmax(0,1fr) 202px}.section{padding:15px 11px}}@media(max-width:700px){body{height:auto;min-height:100dvh;display:block}header{height:60px;padding:0 10px;gap:8px}.project{padding-left:8px}.actions .btn{padding:6px 8px;font-size:12px}main{grid-template-columns:118px minmax(0,1fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;border-left:none}.viewport{height:62dvh;min-height:310px}.tag{display:none}.hint{left:6px}.tools{left:6px;top:7px;gap:4px}.tools .btn{padding:7px 6px}footer{min-height:28px}}
 </style>
+<style>
+#process-save{margin:0 0 6px}.clip-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}.clip-fields label{font-size:12px}.clip-fields input{width:100%;margin-top:4px;background:var(--bg);color:var(--white);border:1px solid #3b505e;border-radius:4px;padding:5px}#process-state{overflow-wrap:anywhere;user-select:text}
+</style>
 <header>
   <div class="identity"><img src="__APP_ICON__" width="32" height="32" alt=""><span>筑图</span></div>
   <div class="project" id="project">建筑模型工作台</div>
@@ -47,6 +50,13 @@ main{min-height:0;display:grid;grid-template-columns:228px minmax(0,1fr) 248px}.
   <aside class="panel right">
     <section class="section"><h2>构件属性</h2><div id="selection"><p>单击模型查看尺寸与构件关系。</p></div></section>
     <section class="section"><h2>楼层设置</h2><form id="heights"></form><p id="edit-state" class="note" role="status"></p></section>
+    <section class="section"><h2>摄像机剪切</h2><label class="check"><input type="checkbox" id="camera-clip">启用深度剪切</label>
+      <div class="clip-fields" id="clip-fields" hidden>
+        <label>近端（m）<input id="clip-near" type="number" min="-100000" max="100000" step="any" value="-10"></label>
+        <label>远端（m）<input id="clip-far" type="number" min="-100000" max="100000" step="any" value="10"></label>
+      </div><p id="clip-note" class="note" role="status">以视图中心为 0，正值朝远处。</p>
+    </section>
+    <section class="section" id="process-panel" hidden><button type="button" class="btn" id="process-save">保存过程项目</button><p class="note" id="process-state" role="status"></p></section>
     <section class="section"><h2>图纸复核 <span id="warning-count" class="count"></span></h2><ul class="warnings" id="warnings"></ul><p id="clean" class="note" hidden>当前没有导入提示。</p></section>
   </aside>
 </main>

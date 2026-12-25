@@ -22,6 +22,11 @@
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x121e28);
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,0.05,100000);
+  const clipToggle = $("camera-clip");
+  const clipNear = $("clip-near");
+  const clipFar = $("clip-far");
+  let clipping = null;
+  let clipValid = true;
   const solid = new THREE.Group();
   const section = new THREE.Group();
   const reference = new THREE.Group();
@@ -60,12 +65,16 @@
     camera.right = -camera.left;
     camera.top = view.range/2;
     camera.bottom = -camera.top;
+    const clip = top ? null : clipping;
+    const distance = Math.max(view.range*3,clip ? 0.05-clip[0] : 0);
+    camera.near = clip ? distance+clip[0] : 0.05;
+    camera.far = clip ? distance+clip[1] : 100000;
     if (top) {
-      camera.position.copy(view.centre).add(new THREE.Vector3(0,0,view.range*3));
+      camera.position.copy(view.centre).add(new THREE.Vector3(0,0,distance));
       camera.up.set(0,1,0);
     } else {
       const c = Math.cos(view.pitch);
-      camera.position.copy(view.centre).addScaledVector(new THREE.Vector3(c*Math.cos(view.theta),c*Math.sin(view.theta),Math.sin(view.pitch)),view.range*3);
+      camera.position.copy(view.centre).addScaledVector(new THREE.Vector3(c*Math.cos(view.theta),c*Math.sin(view.theta),Math.sin(view.pitch)),distance);
       camera.up.set(0,0,1);
     }
     camera.lookAt(view.centre);
@@ -177,7 +186,7 @@
 
   function visible() {
     const level = top ? (floor || data.levels[0].id) : floor;
-    const belowGround = new Set(data.levels.filter(item => item.elevation < -0.01).map(item => item.id));
+    const belowGround = new Set(data.levels.filter(item => item.elevation+(data.elevation_origin || 0) < -0.01).map(item => item.id));
     solid.visible = !top;
     section.visible = top;
     reference.visible = top && !!filters.get("reference");
@@ -209,7 +218,7 @@
     const size = box.getSize(new THREE.Vector3());
     box.getCenter(view.centre);
     const aspect = viewport.clientWidth/Math.max(1,viewport.clientHeight);
-    view.range = Math.max(0.1,(Math.hypot(size.x,size.y)*(top?1.01:0.85)+size.z*(top?0:0.6))*Math.max(1,1/aspect)*1.12);
+    view.range = Math.min(20000,Math.max(0.2,(Math.hypot(size.x,size.y)*(top?1.01:0.85)+size.z*(top?0:0.6))*Math.max(1,1/aspect)*1.12));
     if (ground) {
       scene.remove(ground);
       ground.geometry.dispose();
@@ -350,6 +359,8 @@
     $("top").setAttribute("aria-pressed",String(top));
     $("orbit").setAttribute("aria-pressed",String(!top && !envelope));
     $("envelope").setAttribute("aria-pressed",String(envelope));
+    clipToggle.disabled = top;
+    updateClip();
     $("hint").textContent = top ? "1.10 m 剖切 · 拖动平移 · 滚轮缩放" :
       envelope ? "整栋外观 · 选择楼层查看室内门窗" : "拖动旋转 · 右键平移 · 滚轮缩放 · 单击选取";
     panel();
@@ -371,6 +382,43 @@
     setMode(false,true);
   };
   $("fit").onclick = fit;
+
+  function updateClip() {
+    $("clip-fields").hidden = top || !clipToggle.checked;
+    const near = clipNear.valueAsNumber;
+    const far = clipFar.valueAsNumber;
+    clipValid = !clipToggle.checked || (Number.isFinite(near) && Number.isFinite(far) && near >= -100000 && far <= 100000 && far-near >= 0.01-1e-9);
+    if (!clipToggle.checked) clipping = null;
+    else if (clipValid) clipping = [near,far];
+    $("clip-note").textContent = top ? "切换到三维或外观即可调节。" : !clipValid ?
+      "请输入有效深度，远端至少比近端大 0.01 m。" : "以视图中心为 0，正值朝远处。";
+    $("clip-note").classList.toggle("error",!top && !clipValid);
+    render();
+  }
+  clipToggle.onchange = updateClip;
+  clipNear.oninput = updateClip;
+  clipFar.oninput = updateClip;
+
+  $("process-save").onclick = async () => {
+    const button = $("process-save");
+    const status = $("process-state");
+    if (!clipValid) {
+      status.textContent = "请在三维或外观中修正剪切深度后保存。";
+      status.classList.add("error");
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "正在保存…";
+    status.classList.remove("error");
+    try {
+      const body = {floor, mode:top ? "plan" : envelope ? "envelope" : "orbit", center:view.centre.toArray(),
+        theta:view.theta, pitch:view.pitch, range:view.range, clipping};
+      const reply = await fetch("/api/process",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if (!reply.ok) throw Error(await reply.text());
+      status.textContent = (await reply.json()).project;
+    } catch (error) { status.textContent = error.message; status.classList.add("error"); }
+    finally { button.disabled = false; }
+  };
 
   function controls(canvas) {
     const ray = new THREE.Raycaster();
@@ -402,7 +450,11 @@
         ray.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2),camera);
         ray.params.Line.threshold = 5*view.range/Math.max(1,canvas.clientHeight);
         const pick = top ? cutLines.filter(l=>l.visible) : meshes.filter(m=>m.visible).flatMap(m=>m.children.filter(c=>c.isMesh));
-        select(ray.intersectObjects(pick,false)[0]?.object.userData.element ?? null);
+        const hit = ray.intersectObjects(pick,false).find(hit => {
+          const depth = -hit.point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+          return depth >= camera.near && depth <= camera.far;
+        });
+        select(hit?.object.userData.element ?? null);
       }
       dragging=null;
     });
@@ -419,8 +471,9 @@
     if (firstDevice) {
       floor=firstDevice.level;
     } else if (data.elements.length>2200) {
-      floor=(data.levels.find(l=>Math.abs(l.elevation)<0.001) || data.levels[0]).id;
+      floor=(data.levels.find(l=>Math.abs(l.elevation+(data.elevation_origin || 0))<0.001) || data.levels[0]).id;
     }
+    $("process-panel").hidden = offline;
     if (offline) for (const [id,file] of [["mtl","building.mtl"],["obj","building.obj"],["glb","building.glb"]]) {
       $(id).href = file;
     }
@@ -462,6 +515,20 @@
     new ResizeObserver(() => { engine.setSize(viewport.clientWidth,viewport.clientHeight,false); render(); }).observe(viewport);
     loadMeshes();
     fit();
+    if (data.workbench) {
+      const saved = data.workbench;
+      floor = saved.floor;
+      setMode(saved.mode === "plan", saved.mode === "envelope");
+      view.centre.fromArray(saved.center);
+      view.theta = saved.theta;
+      view.pitch = saved.pitch;
+      view.range = saved.range;
+      if (saved.clipping) {
+        clipToggle.checked = true;
+        [clipNear.value,clipFar.value] = saved.clipping;
+      }
+      updateClip();
+    }
   }
   init().catch(err => { $("state").textContent = "模型加载失败 · "+err.message; $("state").classList.add("error"); });
 })();

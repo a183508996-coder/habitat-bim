@@ -121,6 +121,7 @@ pub fn plan_for_mesh(file: &Path, mesh: String) -> Plan {
         default_storey_height: 3.3,
         grid_tolerance: 0.035,
         family_library: None,
+        workbench: None,
         levels: vec![Level {
             id: "L1".into(),
             label: "建筑底模".into(),
@@ -278,7 +279,9 @@ pub fn append(scene: &mut Scene, layout: &Layout, root: &Path) -> Result<()> {
             p.id
         );
         let point = |end: &Endpoint| match end {
-            Endpoint::Point { point } if finite(*point) => Ok(*point),
+            Endpoint::Point { point } if finite(*point) => {
+                Ok([point[0], point[1], point[2] - scene.elevation_origin])
+            }
             Endpoint::Point { .. } => anyhow::bail!("{} 的管道坐标无效", p.id),
             Endpoint::Port { equipment, port } => ports
                 .get(&(equipment.as_str(), port.as_str()))
@@ -286,7 +289,11 @@ pub fn append(scene: &mut Scene, layout: &Layout, root: &Path) -> Result<()> {
                 .with_context(|| format!("{} 指向不存在的设备接口 {equipment}.{port}", p.id)),
         };
         let mut path = vec![point(&p.from)?];
-        path.extend(&p.via);
+        path.extend(
+            p.via
+                .iter()
+                .map(|p| [p[0], p[1], p[2] - scene.elevation_origin]),
+        );
         path.push(point(&p.to)?);
         path.dedup_by(|a, b| size(sub(*a, *b)) < 1e-5);
         ensure!(path.len() > 1, "{} 的管道路径长度为零", p.id);

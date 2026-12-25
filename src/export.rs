@@ -163,7 +163,7 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>> {
     }
     let doc = json!({
         "asset":{"version":"2.0","generator":"Habitat BIM"},
-        "scene":0, "scenes":[{"name":scene.name,"nodes":roots,"extras":{"plan_origin_m":scene.origin}}],
+        "scene":0, "scenes":[{"name":scene.name,"nodes":roots,"extras":{"plan_origin_m":scene.origin,"elevation_origin_m":scene.elevation_origin}}],
         "nodes":nodes,"meshes":meshes,"materials":materials,"bufferViews":glb.views,
         "accessors":glb.accessors,"buffers":[{"byteLength":glb.data.len()}],
     });

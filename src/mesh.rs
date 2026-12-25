@@ -34,6 +34,8 @@ pub struct Scene {
     pub reference: BTreeMap<String, Vec<ReferenceLine>>,
     pub warnings: Vec<String>,
     pub origin: P,
+    pub elevation_origin: f64,
+    pub workbench: Option<Workbench>,
 }
 
 impl Part {
@@ -91,9 +93,16 @@ impl Frame {
 }
 
 pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
-    let levels = placements(plan)?;
+    let mut levels = placements(plan)?;
+    let [x, y, elevation_origin] = world_origin(plan, &levels);
+    for level in &mut levels {
+        level.elevation -= elevation_origin;
+    }
+    if let Some(view) = &plan.workbench {
+        view.validate(plan)?;
+    }
     let (families, family_root) = load_families(plan, root)?;
-    let origin = plan_origin(plan);
+    let origin = [x, y];
     let mut scene = Scene {
         name: plan.name.clone(),
         levels,
@@ -102,6 +111,8 @@ pub fn build(plan: &Plan, root: &Path) -> Result<Scene> {
         reference: BTreeMap::new(),
         warnings: Vec::new(),
         origin,
+        elevation_origin,
+        workbench: plan.workbench.clone(),
     };
     let mut asset_cache = HashMap::new();
     for (level, placement) in plan.levels.iter().zip(&scene.levels) {

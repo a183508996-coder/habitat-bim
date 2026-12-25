@@ -51,7 +51,7 @@ try {
     }
     Copy-Item -LiteralPath $binary -Destination $package
     $files = @(
-        'README.md', 'AGENTS.md', 'docs/AI.md', 'layout.schema.json', 'open-demo.cmd', 'open-project.cmd',
+        'README.md', 'AGENTS.md', 'docs/AI.md', 'docs/facade-workflow.md', 'layout.schema.json', 'open-demo.cmd', 'open-project.cmd',
         'examples/drawings.json', 'examples/floor-1.dxf', 'examples/floor-2.dxf',
         'examples/facade-drawings.json', 'examples/facade.dxf', 'examples/families.json',
         'examples/single-door.obj', 'examples/equipment.obj', 'examples/equipment-layout.json',

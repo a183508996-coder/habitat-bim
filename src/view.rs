@@ -71,6 +71,15 @@ pub fn serve(file: &Path, port: u16, open: bool) -> Result<()> {
                     None,
                 ),
                 ("GET", "/api/scene") => send_scene(&mut stream, &scene),
+                ("POST", "/api/process") => {
+                    let view = serde_json::from_slice(&req.body)?;
+                    let next = parent(&saved)
+                        .join("processes")
+                        .join(format!("process-{}", crate::nonce()));
+                    let file = crate::process::save(&plan, parent(&saved), &next, Some(view))?;
+                    let body = serde_json::to_vec(&serde_json::json!({"project":file}))?;
+                    reply(&mut stream, 200, "application/json", &body, None)
+                }
                 ("GET", "/building.glb") => reply(
                     &mut stream,
                     200,

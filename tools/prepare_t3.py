@@ -299,58 +299,33 @@ def grid_signature(grids):
     return {k:median(v) for k,v in by.items() if max(v)-min(v)<0.03}
 
 
-def grid_offset(main, other, dim):
-    differences=[main[key]-other[key] for key in main.keys() & other.keys() if key[0]==dim]
-    bins=Counter(round(v,2) for v in differences)
-    if not bins:
-        raise ValueError(f"缺少方向 {dim} 的共名轴线")
-    best,n=bins.most_common(1)[0]
-    agreed=[v for v in differences if abs(v-best)<0.012]
-    if n<2:
-        raise ValueError(f"轴线偏移无法复核，方向 {dim}，测得 {differences}")
-    return median(agreed),len(agreed)
+def require_anchors(entries):
+    datum = set(entries[0].get("anchors", {}))
+    for entry in entries:
+        if len(datum & set(entry.get("anchors", {}))) < 2:
+            raise ValueError(f'{entry["id"]} 缺少至少两个与基准层同名的实测轴网交点 anchors')
 
 
-def column_offset(base, subject):
-    centres=lambda l:{tuple(round(sum(p[i] for p in col["outline"])/len(col["outline"]),2)
-                            for i in (0,1)) for col in l["columns"]}
-    a,b=centres(base),centres(subject)
-    votes=Counter((round(x0-x1,2),round(y0-y1,2))
-                  for x0,y0 in a for x1,y1 in b if abs(x0-x1)<30)
-    ranked=votes.most_common(8)
-    if not ranked or ranked[0][1]<5:
-        raise ValueError("匹配的柱定位点少于五个，无法推定平面偏移")
-    def samples(level,axis,shift=(0.0,0.0)):
-        pts=set()
-        for w in level["walls"]:
-            a,b=w["a"],w["b"]
-            if abs(b[axis]-a[axis])<0.6 or abs(b[1-axis]-a[1-axis])>0.025:
-                continue
-            n=round((a[1-axis]+b[1-axis])*10+20*shift[1-axis])
-            lo,hi=sorted([a[axis]+shift[axis],b[axis]+shift[axis]])
-            pts.update((n,s) for s in range(math.ceil(lo*4),math.floor(hi*4)+1))
-        return pts
-    reference=[samples(base,axis) for axis in (0,1)]
-    scores=[]
-    for shift,n in ranked:
-        overlap=sum(len(samples(subject,axis,shift)&reference[axis]) for axis in (0,1))
-        scores.append((n*20+overlap,n,shift,overlap))
-    scores.sort(reverse=True)
-    _,n,(dx,dy),overlap=scores[0]
-    return dx,dy,n,overlap
+def match_grid_lines(base,subject,main,other,dim):
+    common=sorted(key for key in main.keys() & other.keys() if key[0]==dim)
+    if common:
+        return sorted({(main[key],other[key]) for key in common})
 
-
-def anonymous_offset(base,subject,dim):
     def lines_in_direction(level):
-        return {round(a[dim],4) for g in level["grids"] for a,b in [(g["a"],g["b"])]
+        return {round((a[dim]+b[dim])/2,4) for g in level["grids"] for a,b in [(g["a"],g["b"])]
                 if abs(a[dim]-b[dim])<0.025}
-    main=lines_in_direction(base)
-    other=lines_in_direction(subject)
-    votes=Counter(round(a-b,2) for a in main for b in other)
+
+    base_lines=lines_in_direction(base)
+    subject_lines=lines_in_direction(subject)
+    votes=Counter(round(a-b,2) for a in base_lines for b in subject_lines)
     ranked=votes.most_common(2)
     if not ranked or ranked[0][1]<4 or (len(ranked)>1 and ranked[0][1]<ranked[1][1]+2):
         raise ValueError(f"无轴号的轴线间距无法唯一对齐，方向 {dim}：{ranked}")
-    return ranked[0]
+    offset=ranked[0][0]
+    matches=sorted((a,b) for a in base_lines for b in subject_lines if abs(a-b-offset)<0.005)
+    if len(matches)<4 or any(len({pair[i] for pair in matches})!=len(matches) for i in (0,1)):
+        raise ValueError(f"无轴号的轴线无法一一对应，方向 {dim}")
+    return matches
 
 
 def floor(space, config):
@@ -409,44 +384,43 @@ def main():
     p.add_argument("output",type=Path)
     args=p.parse_args()
     config=json.loads(args.config.read_text(encoding="utf-8-sig"))
+    entries=config["levels"]
+    explicit=any("anchors" in entry or "shift" in entry for entry in entries)
+    if explicit and len(entries)>1:
+        require_anchors(entries)
     doc=ezdxf.readfile(args.source)
     levels=[]
-    for entry in config["levels"]:
+    for entry in entries:
         space=doc.blocks.get(entry["block"]) if entry.get("block") else doc.modelspace()
         level=floor(space,entry)
         print(level["label"],*(f"{k}={len(level[k])}" for k in ("walls","openings","stairs","grids","reference")),flush=True)
         levels.append(level)
-    base=next((l for l in levels if l["id"]==config.get("datum")),levels[0])
-    main_grid=grid_signature(base["grids"])
-    shifts=[]
-    for i,(level,entry) in enumerate(zip(levels,config["levels"])):
-        if "shift" in entry:
-            dx,dy=entry["shift"]
-        elif level is base:
-            dx,dy=0,0
-        elif level["grids"]:
+    if explicit:
+        for level,entry in zip(levels,entries):
+            level["anchors"]=entry.get("anchors", {})
+    elif len(levels)>1:
+        base=levels[0]
+        main_grid=grid_signature(base["grids"])
+        base["anchors"]={}
+        if not base["grids"]:
+            raise ValueError(f'{base["id"]} 缺少可识别轴线，请在每层填写实测 anchors')
+        for level in levels[1:]:
+            if not level["grids"]:
+                raise ValueError(f'{level["id"]} 缺少可识别轴线，请在每层填写实测 anchors')
             signature=grid_signature(level["grids"])
-            offsets=[]
-            for dim in (0,1):
-                try:
-                    offsets.append(grid_offset(main_grid,signature,dim))
-                except ValueError:
-                    offsets.append(anonymous_offset(base,level,dim))
-            (dx,nx),(dy,ny)=offsets
-            print(level["id"],"axis shift",dx,dy,"matching axes",nx,ny,flush=True)
-        else:
-            dx,dy,n,overlap=column_offset(base,level)
-            level["warnings"].append(f"本层由 {n} 个同位柱中心和重复墙线定位，原底图未给出可识别的独立轴线。")
-            print(level["id"],"column shift",dx,dy,"coincident centres",n,"wall overlap samples",overlap,flush=True)
-        shifts.append((dx,dy))
-    dx0,dy0=shifts[0]
-    for level,(dx,dy) in zip(levels,shifts):
-        x,y=dx0-dx,dy0-dy
-        level["anchors"]={"grid-0":[x,y],"grid-1":[40+x,y],"grid-2":[x,30+y]}
-        # Keep the independently selected survey anchors authoritative.
-        level["grids"]=[dict(g,name="") for g in level["grids"]]
+            xs,ys=(match_grid_lines(base,level,main_grid,signature,dim) for dim in (0,1))
+            if len(xs)*len(ys)<2:
+                raise ValueError(f'{level["id"]} 缺少至少两个对应的轴网交点')
+            level["anchors"]={}
+            for x,u in xs:
+                for y,v in ys:
+                    name=f"CAD-grid:{x:.6f},{y:.6f}"
+                    base["anchors"][name]=[x,y]
+                    level["anchors"][name]=[u,v]
+            print(level["id"],"matching axes",len(xs),len(ys),flush=True)
     levels[0]["elevation"]=config.get("base_elevation",0)
-    out={"name":config["name"],"default_storey_height":config.get("default_storey_height",3.3),"levels":levels}
+    out={"name":config["name"],"default_storey_height":config.get("default_storey_height",3.3),
+         "grid_tolerance":config.get("grid_tolerance",.035),"levels":levels}
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(out,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
 
